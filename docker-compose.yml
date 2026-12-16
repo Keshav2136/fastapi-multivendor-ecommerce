@@ -1,0 +1,25 @@
+# Local Postgres for development. The app itself runs on the host
+# (see README "Postgres / Supabase"); this only provides the database.
+#   docker compose up -d db
+#   DATABASE_URL=postgresql://app:devpassword@localhost:5434/marketplace <run app>
+# The password below is a local-dev default only -- override it with
+# POSTGRES_PASSWORD in your shell for anything beyond your machine.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: marketplace
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+    ports:
+      - "5434:5432"
+    volumes:
+      - marketplace-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d marketplace"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  marketplace-db:

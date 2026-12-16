@@ -1,2 +1,5 @@
 fastapi
 uvicorn
+python-multipart
+# Optional Postgres/Supabase driver (only used when DATABASE_URL is postgresql://...)
+psycopg[binary]>=3.2,<4
