@@ -1,40 +1,48 @@
-"""Multi-vendor e-commerce API - FastAPI + SQLite (stdlib). Showcase project.
+"""Multi-vendor e-commerce web app + API - FastAPI.
+
+SQLite by default; set DATABASE_URL to a postgresql:// URL (e.g. a
+Supabase pooler string) to use Postgres instead -- see app.db and the
+README. Server-rendered storefront/dashboard/forms live in app.web;
+the JSON API below shares the same database. Optional API-key/JWT
+auth (off unless API_KEY or JWT_SECRET is set) lives in app.auth.
 
 Vendors list products; customers place orders that can span vendors.
 Order total is computed server-side from product prices; stock is
 decremented atomically and overselling is rejected.
 """
-import os, sqlite3
+import os
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
-DB = os.getenv("SHOP_DB", "shop.db")
-app = FastAPI(title="Multi-Vendor E-commerce API", version="1.0.0")
+from app.auth import OptionalAuthMiddleware
+from app.db import IntegrityError, connect
+
+DB = os.getenv("SHOP_DB", "shop.db")  # legacy SQLite path default
+app = FastAPI(title="Multi-Vendor Marketplace", version="1.2.0")
+app.add_middleware(OptionalAuthMiddleware)
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS vendors(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE, email TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS products(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    vendor_id INTEGER NOT NULL REFERENCES vendors(id),
+    name TEXT NOT NULL, price_cents INTEGER NOT NULL CHECK(price_cents>=0),
+    stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0));
+CREATE TABLE IF NOT EXISTS orders(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer TEXT NOT NULL, total_cents INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'placed', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS order_items(
+    order_id INTEGER NOT NULL REFERENCES orders(id),
+    product_id INTEGER NOT NULL, vendor_id INTEGER NOT NULL,
+    qty INTEGER NOT NULL, price_cents INTEGER NOT NULL);
+"""
 
 def db():
-    conn = sqlite3.connect(DB)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.executescript("""
-    CREATE TABLE IF NOT EXISTS vendors(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE, email TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS products(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        vendor_id INTEGER NOT NULL REFERENCES vendors(id),
-        name TEXT NOT NULL, price_cents INTEGER NOT NULL CHECK(price_cents>=0),
-        stock INTEGER NOT NULL DEFAULT 0 CHECK(stock>=0));
-    CREATE TABLE IF NOT EXISTS orders(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        customer TEXT NOT NULL, total_cents INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'placed', created_at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS order_items(
-        order_id INTEGER NOT NULL REFERENCES orders(id),
-        product_id INTEGER NOT NULL, vendor_id INTEGER NOT NULL,
-        qty INTEGER NOT NULL, price_cents INTEGER NOT NULL);
-    """)
-    return conn
+    return connect("SHOP_DB", "shop.db", SCHEMA)
 
 class VendorIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -65,7 +73,7 @@ def create_vendor(v: VendorIn):
         with db() as c:
             cur = c.execute("INSERT INTO vendors(name,email) VALUES(?,?)", (v.name.strip(), v.email.strip()))
             r = c.execute("SELECT * FROM vendors WHERE id=?", (cur.lastrowid,)).fetchone()
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(409, "vendor name already exists")
     return dict(r)
 
@@ -131,3 +139,8 @@ def vendor_sales(vendor_id: int):
                          COALESCE(SUM(qty),0) AS units
                          FROM order_items WHERE vendor_id=?""", (vendor_id,)).fetchone()
     return {"vendor_id": vendor_id, **dict(r)}
+
+# Server-rendered web UI (storefront + dashboard + HTML forms); API unchanged.
+from app.web import create_web_router  # noqa: E402
+
+app.include_router(create_web_router(db))
