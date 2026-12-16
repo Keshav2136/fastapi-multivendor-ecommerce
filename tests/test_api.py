@@ -12,7 +12,7 @@ def test_multivendor_order():
     p1 = c.post("/products", json={"vendor_id": v1["id"], "name": "Keyboard", "price_cents": 499900, "stock": 5}).json()
     p2 = c.post("/products", json={"vendor_id": v2["id"], "name": "Mouse", "price_cents": 149900, "stock": 2}).json()
     assert c.post("/products", json={"vendor_id": 999, "name": "X", "price_cents": 1}).status_code == 404
-    o = c.post("/orders", json={"customer": "Keshav", "items": [
+    o = c.post("/orders", json={"customer": "Asha", "items": [
         {"product_id": p1["id"], "qty": 1}, {"product_id": p2["id"], "qty": 2}]})
     assert o.status_code == 201
     assert o.json()["total_cents"] == 499900 + 2*149900
